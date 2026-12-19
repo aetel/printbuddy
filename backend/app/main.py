@@ -64,6 +64,7 @@ from backend.app.api.routes import (
     manyfold,
     metrics,
     mfa,
+    oidc_token_login,
     notification_templates,
     notifications,
     obico,
@@ -13896,6 +13897,7 @@ PUBLIC_API_ROUTES = {
     "/api/v1/auth/oidc/providers",  # Public list of enabled providers
     "/api/v1/auth/oidc/callback",  # Redirect target from OIDC provider
     "/api/v1/auth/oidc/exchange",  # Exchange short-lived OIDC token for JWT
+    "/api/v1/auth/oidc/token-login",  # Provider access token for JWT (opt-in via OIDC_TOKEN_LOGIN_ENABLED)
     # Connected apps: the app's server swaps a code for the user's identity,
     # authenticated by its client secret rather than a login token.
     "/api/v1/connect/token",
@@ -14396,8 +14398,25 @@ async def trace_id_middleware(request, call_next):
     return response
 
 
+# Cross-origin API access for browser tools hosted elsewhere (opt-in, comma list
+# of origins in CORS_ALLOWED_ORIGINS). Added after every other middleware so it
+# is outermost and answers preflight requests before authentication runs.
+_cors_origins = [o.strip() for o in os.getenv("CORS_ALLOWED_ORIGINS", "").split(",") if o.strip()]
+if _cors_origins:
+    from fastapi.middleware.cors import CORSMiddleware
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=_cors_origins,
+        allow_methods=["GET", "POST", "OPTIONS"],
+        allow_headers=["Authorization", "Content-Type", "X-API-Key"],
+        allow_credentials=False,
+        max_age=600,
+    )
+
 # API routes
 app.include_router(auth.router, prefix=app_settings.api_prefix)
+app.include_router(oidc_token_login.router, prefix=app_settings.api_prefix)
 app.include_router(mfa.router, prefix=app_settings.api_prefix)
 app.include_router(bug_report.router, prefix=app_settings.api_prefix)
 app.include_router(users.router, prefix=app_settings.api_prefix)

@@ -92,6 +92,18 @@ from backend.app.services.oidc_icon import OIDCIconError, fetch_icon
 logger = logging.getLogger(__name__)
 
 
+def _oidc_clock_skew_seconds() -> int:
+    """Seconds of clock skew tolerated when validating ID token time claims.
+
+    Set OIDC_CLOCK_SKEW_SECONDS when the identity provider's clock runs a
+    little ahead of this host (PyJWT rejects an `iat` in the future). 0..300.
+    """
+    try:
+        return max(0, min(int(os.getenv("OIDC_CLOCK_SKEW_SECONDS", "0")), 300))
+    except ValueError:
+        return 0
+
+
 def _redact_url_for_log(url: str) -> str:
     """Return ``scheme://host/path`` with query string and fragment stripped.
 
@@ -1947,6 +1959,7 @@ async def oidc_callback(
                 algorithms=["RS256", "ES256", "RS384", "ES384", "RS512"],
                 audience=provider.client_id,
                 options={"verify_iss": False},
+                leeway=_oidc_clock_skew_seconds(),
             )
             token_iss = claims.get("iss", "").rstrip("/")
             if token_iss != discovery_issuer:
